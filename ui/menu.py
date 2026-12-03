@@ -633,7 +633,7 @@ class EmployeeManagementUI:
         self,
         status_text: str,
         work: Callable[[], _T],
-        on_success: Callable[[_T], None],
+        on_success: Callable[[_T], object],
     ) -> None:
         if self._busy:
             return
@@ -643,13 +643,20 @@ class EmployeeManagementUI:
             try:
                 result = work()
             except Exception as exc:  # noqa: BLE001 - marshaled safely to UI thread
-                self.root.after(0, lambda err=exc: self._handle_error(err))
+                def dispatch_error() -> None:
+                    self._handle_error(exc)
+
+                self.root.after(0, dispatch_error)
                 return
-            self.root.after(0, lambda res=result: self._handle_success(res, on_success))
+
+            def dispatch_success() -> None:
+                self._handle_success(result, on_success)
+
+            self.root.after(0, dispatch_success)
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _handle_success(self, result: _T, on_success: Callable[[_T], None]) -> None:
+    def _handle_success(self, result: _T, on_success: Callable[[_T], object]) -> None:
         self._set_busy(False, "Ready")
         on_success(result)
 
