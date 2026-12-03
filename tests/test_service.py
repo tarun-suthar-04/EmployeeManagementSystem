@@ -1,4 +1,4 @@
-"""Unit tests for EmployeeService validation, RBAC, pagination, CSV export, and ui.menu."""
+"""Unit tests for EmployeeService validation, RBAC, soft-delete restore, pagination, and CSV."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ class EmployeeServiceTests(unittest.TestCase):
         self.assertEqual(emp, expected)
         repo.add.assert_called_once_with(expected, actor_username="editor1")
 
-    def test_viewer_role_cannot_add_update_or_delete(self) -> None:
+    def test_viewer_role_cannot_add_update_delete_or_restore(self) -> None:
         repo = MagicMock()
         service = EmployeeService(repository=repo)
         viewer = AppUser(id=2, username="viewer1", role=UserRole.VIEWER)
@@ -70,9 +70,21 @@ class EmployeeServiceTests(unittest.TestCase):
             service.update_employee(1, "Alice", "1000", current_user=viewer)
         with self.assertRaises(AuthorizationError):
             service.delete_employee(1, current_user=viewer)
+        with self.assertRaises(AuthorizationError):
+            service.restore_employee(1, current_user=viewer)
         repo.add.assert_not_called()
         repo.update.assert_not_called()
         repo.delete.assert_not_called()
+        repo.restore.assert_not_called()
+
+    def test_restore_employee_delegates_actor(self) -> None:
+        repo = MagicMock()
+        service = EmployeeService(repository=repo)
+        editor = AppUser(id=1, username="editor1", role=UserRole.EDITOR)
+
+        restored_id = service.restore_employee("12", current_user=editor)
+        self.assertEqual(restored_id, 12)
+        repo.restore.assert_called_once_with(12, actor_username="editor1")
 
     def test_validation_blocks_repository_call_on_bad_input(self) -> None:
         repo = MagicMock()

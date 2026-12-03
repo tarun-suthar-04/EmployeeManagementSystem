@@ -1,28 +1,27 @@
 # Project Health
 
-## Assessment: hardened desktop application (operational & multi-workstation deployment steps remain)
+## Assessment: production-structured desktop application (live MySQL env setup & optional API tier remaining)
 
-All core application, security-in-code, concurrency, auditability, packaging, UX, migration, and automated testing gaps have been implemented and verified. Remaining items before broad multi-user rollout are operational (rotating the historically committed MySQL credential, scrubbing Git history, and optionally placing an HTTPS API server in front of MySQL so client workstations never hold DB credentials).
+Code quality, repo hygiene (`.idea/` untracked, local Git history scrubbed), soft-delete recovery, admin user lifecycle management, optimistic locking, audit logging, CI QA/security gates, and unit tests are implemented and verified. Remaining items are host MySQL setup/verification, pushing the rewritten Git history to GitHub, and (for untrusted multi-workstation deployments) placing an HTTPS API tier in front of MySQL.
 
 | Area | Status | Notes |
 | --- | --- | --- |
-| Core CRUD & Concurrency | Ready | `EmployeeRepository` enforces transactional `FOR UPDATE` optimistic locking (`Version`), `rowcount` checks, and `EmployeeAudit` logging. |
-| Auth & RBAC | Ready | `AuthService` provides PBKDF2-HMAC-SHA256 auth and `admin`/`editor`/`viewer` roles; UI requires sign-in (or first-admin bootstrap). |
-| UI | Ready | Side-effect-free `ui/menu.py` supports async DB calls, search, column sorting, pagination, row selection, delete confirmation, CSV export, and audit viewer. |
-| Database schema & migrations | Ready | `schema.sql` and `migrations/` + `database/migrate.py` track schema changes via `SchemaMigrations`. |
-| Security (code) | Ready | Env-based config, TLS support, input validation, formula-safe CSV export, allowlisted `ORDER BY`, safe UI errors, and structured logging. |
-| Security (ops) | Action needed | Rotate the old `REDACTED_USER` MySQL password on the server and scrub Git history (`git filter-repo`); use an HTTPS API tier if distributing outside a trusted LAN. |
-| Tests & CI | Ready | 37 unit tests pass offline; `tests/test_integration_mysql.py` and `.github/workflows/ci.yml` cover live MySQL 8.0 in CI. |
-| Documentation | Updated | `BUILDLOG.md` and all `.md` files match the current implementation. |
+| Core CRUD, Soft Delete & Concurrency | Ready | `EmployeeRepository` uses `DeletedAt` soft deletes + `restore()`, `FOR UPDATE` optimistic locking (`Version`), and `EmployeeAudit`. |
+| Auth & User Lifecycle | Ready | `AuthService` supports PBKDF2-HMAC-SHA256 auth, `admin`/`editor`/`viewer` RBAC, role/status updates, password resets, and self-lockout protection. |
+| UI | Ready | Side-effect-free `ui/menu.py` includes login/bootstrap, `ManageUsersDialog`, `DeletedEmployeesDialog`, `AuditLogDialog`, search, sort, paging, and CSV export. |
+| Database schema & migrations | Ready | `schema.sql` and `migrations/001..003` track schema evolution via `SchemaMigrations`. |
+| Security (code & repo) | Ready | Local Git history scrubbed (`git filter-repo`), `.idea/` untracked, env config, TLS support, formula-safe CSV, allowlisted sort, and `pip-audit`/`ruff`/`mypy` in CI. |
+| Security (ops) | Action needed | Ensure local MySQL `employee_app` account matches `.env`, rotate/remove old server user, and `git push --force` rewritten history to GitHub. |
+| Tests & CI | Ready | 43 unit tests pass offline; `tests/test_integration_mysql.py` + `ruff` + `mypy` + `pip-audit` configured in `.github/workflows/ci.yml`. |
 
 ## Remaining operational steps
 
-1. Rotate the previously exposed `REDACTED_USER` MySQL credential on the database server and rewrite Git history if pushed (`git filter-repo`).
-2. Untrack `.idea/` from Git (`git rm -r --cached .idea`) if IDE workspace files should stay local.
+1. Provision `'employee_app'@'localhost'` in MySQL matching [.env](.env), apply [schema.sql](schema.sql) (or `python -m database.migrate`), and run `python app.py`.
+2. Push the scrubbed local history to GitHub (`git push origin --force --all` and `--tags`).
 3. For untrusted/remote multi-user deployments, expose `EmployeeService` and `AuthService` behind an HTTPS API service (e.g., FastAPI) rather than connecting desktop clients directly to MySQL.
 
 ## Verification performed
 
 - Ran `python -m compileall -q app.py config database models services ui tests` (exit code `0`).
-- Ran `python -m unittest discover -s tests -v` (`38` tests discovered: `37` unit tests passed, `1` live-MySQL integration test skipped without `EMPLOYEE_TEST_MYSQL=1`).
-- Did not connect to a live MySQL instance or launch a GUI display session locally.
+- Ran `python -m unittest discover -s tests -v` (`44` tests discovered: `43` unit tests passed, `1` live-MySQL integration test skipped without `EMPLOYEE_TEST_MYSQL=1`).
+- Verified `git log -S` finds zero remaining occurrences of old credentials in local commits.

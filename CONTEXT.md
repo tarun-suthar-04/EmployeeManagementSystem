@@ -31,9 +31,9 @@ Local administrators, HR editors, and read-only viewers operating on a trusted w
 
 The schema ([schema.sql](schema.sql)) defines four tables:
 
-- `Employee`: `Id` (positive `INT` PK), `Name` (non-blank `VARCHAR(100)`), `Salary` (non-negative `DECIMAL(10, 2)`), `Version` (`INT`), `CreatedAt`, `UpdatedAt`.
+- `Employee`: `Id` (positive `INT` PK), `Name` (non-blank `VARCHAR(100)`), `Salary` (non-negative `DECIMAL(10, 2)`), `Version` (`INT`), `CreatedAt`, `UpdatedAt`, `DeletedAt`.
 - `AppUser`: `Id`, `Username` (unique), `PasswordHash`, `Role` (`admin` / `editor` / `viewer`), `IsActive`, `CreatedAt`.
-- `EmployeeAudit`: `AuditId`, `EmployeeId`, `Action` (`INSERT` / `UPDATE` / `DELETE`), `ActorUsername`, `OldName`, `OldSalary`, `NewName`, `NewSalary`, `ChangedAt`.
+- `EmployeeAudit`: `AuditId`, `EmployeeId`, `Action` (`INSERT` / `UPDATE` / `DELETE` / `RESTORE`), `ActorUsername`, `OldName`, `OldSalary`, `NewName`, `NewSalary`, `ChangedAt`.
 - `SchemaMigrations`: `Version` (PK), `AppliedAt`.
 
 ## Assumptions and boundaries

@@ -34,7 +34,11 @@ class DuplicateUserError(DatabaseError):
 
 
 class EmployeeNotFoundError(DatabaseError):
-    """Raised when an update or delete targets a non-existent employee ID."""
+    """Raised when an update, delete, or restore targets a missing employee ID."""
+
+
+class UserNotFoundError(DatabaseError):
+    """Raised when a user management action targets a non-existent user ID."""
 
 
 class ConcurrentModificationError(DatabaseError):

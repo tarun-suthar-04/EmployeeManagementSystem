@@ -1,4 +1,4 @@
-"""Tkinter desktop UI with login, RBAC, optimistic locking, sorting, pagination, CSV export, and audit view."""
+"""Tkinter desktop UI with auth, RBAC, soft-delete restore, sorting, pagination, and CSV."""
 
 from __future__ import annotations
 
@@ -120,77 +120,251 @@ class LoginDialog(tk.Toplevel):
         self.destroy()
 
 
-class CreateUserDialog(tk.Toplevel):
-    """Admin-only modal dialog to provision new application users."""
+class ManageUsersDialog(tk.Toplevel):
+    """Admin-only dialog to list, create, update roles/status, and reset user passwords."""
 
     def __init__(self, parent: tk.Tk, auth_service: AuthService, actor: AppUser) -> None:
         super().__init__(parent)
         self._auth = auth_service
         self._actor = actor
+        self._selected_user_id: int | None = None
 
-        self.title("Create Application User")
-        self.resizable(False, False)
+        self.title("Manage Application Users")
+        self.geometry("660x440")
         self.grab_set()
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(0, weight=1)
 
-        self._username_var = tk.StringVar()
-        self._password_var = tk.StringVar()
-        self._role_var = tk.StringVar(value=UserRole.EDITOR.value)
-        self._error_var = tk.StringVar()
+        self._new_user_var = tk.StringVar()
+        self._new_pass_var = tk.StringVar()
+        self._new_role_var = tk.StringVar(value=UserRole.EDITOR.value)
+        self._edit_role_var = tk.StringVar(value=UserRole.VIEWER.value)
+        self._edit_active_var = tk.BooleanVar(value=True)
+        self._reset_pass_var = tk.StringVar()
+        self._status_var = tk.StringVar()
 
-        frame = ttk.Frame(self, padding=16)
-        frame.grid(row=0, column=0, sticky="nsew")
+        self._build_ui()
+        self._reload_users()
 
-        ttk.Label(frame, text="Username").grid(row=0, column=0, sticky="w", pady=4)
-        ttk.Entry(frame, textvariable=self._username_var, width=26).grid(
-            row=0, column=1, sticky="ew", padx=(8, 0), pady=4
-        )
+    def _build_ui(self) -> None:
+        list_frame = ttk.Frame(self, padding=10)
+        list_frame.grid(row=0, column=0, sticky="nsew")
+        list_frame.columnconfigure(0, weight=1)
+        list_frame.rowconfigure(0, weight=1)
 
-        ttk.Label(frame, text="Password").grid(row=1, column=0, sticky="w", pady=4)
-        ttk.Entry(frame, textvariable=self._password_var, show="*", width=26).grid(
-            row=1, column=1, sticky="ew", padx=(8, 0), pady=4
-        )
+        cols = ("Id", "Username", "Role", "Active")
+        self._tree = ttk.Treeview(list_frame, columns=cols, show="headings", selectmode="browse")
+        for col, width in [("Id", 60), ("Username", 220), ("Role", 120), ("Active", 100)]:
+            self._tree.heading(col, text=col)
+            self._tree.column(col, width=width, anchor="w")
+        self._tree.bind("<<TreeviewSelect>>", self._on_select)
 
-        ttk.Label(frame, text="Role").grid(row=2, column=0, sticky="w", pady=4)
-        role_combo = ttk.Combobox(
-            frame,
-            textvariable=self._role_var,
+        sb = ttk.Scrollbar(list_frame, orient="vertical", command=self._tree.yview)
+        self._tree.configure(yscrollcommand=sb.set)
+        self._tree.grid(row=0, column=0, sticky="nsew")
+        sb.grid(row=0, column=1, sticky="ns")
+
+        edit_frame = ttk.LabelFrame(self, text="Update Selected User", padding=10)
+        edit_frame.grid(row=1, column=0, sticky="ew", padx=10, pady=(0, 8))
+
+        ttk.Label(edit_frame, text="Role").grid(row=0, column=0, sticky="w", padx=(0, 6))
+        ttk.Combobox(
+            edit_frame,
+            textvariable=self._edit_role_var,
             values=[r.value for r in UserRole],
             state="readonly",
-            width=23,
+            width=12,
+        ).grid(row=0, column=1, padx=(0, 12))
+        ttk.Checkbutton(edit_frame, text="Active", variable=self._edit_active_var).grid(
+            row=0, column=2, padx=(0, 12)
         )
-        role_combo.grid(row=2, column=1, sticky="ew", padx=(8, 0), pady=4)
-
-        ttk.Label(frame, textvariable=self._error_var, foreground="#b91c1c").grid(
-            row=3, column=0, columnspan=2, sticky="w", pady=(4, 6)
+        ttk.Button(edit_frame, text="Save Role / Status", command=self._update_selected).grid(
+            row=0, column=3, padx=(0, 16)
         )
 
-        btns = ttk.Frame(frame)
-        btns.grid(row=4, column=0, columnspan=2, sticky="e")
-        ttk.Button(btns, text="Close", command=self.destroy).pack(side="left", padx=(0, 6))
-        ttk.Button(btns, text="Create User", command=self._create_user).pack(side="left")
+        ttk.Label(edit_frame, text="New Password").grid(row=1, column=0, sticky="w", pady=(8, 0))
+        ttk.Entry(edit_frame, textvariable=self._reset_pass_var, show="*", width=22).grid(
+            row=1, column=1, columnspan=2, sticky="ew", pady=(8, 0), padx=(0, 12)
+        )
+        ttk.Button(edit_frame, text="Reset Password", command=self._reset_password).grid(
+            row=1, column=3, sticky="w", pady=(8, 0)
+        )
+
+        create_frame = ttk.LabelFrame(self, text="Create New User", padding=10)
+        create_frame.grid(row=2, column=0, sticky="ew", padx=10, pady=(0, 8))
+
+        ttk.Label(create_frame, text="Username").grid(row=0, column=0, sticky="w")
+        ttk.Entry(create_frame, textvariable=self._new_user_var, width=16).grid(
+            row=0, column=1, padx=6
+        )
+        ttk.Label(create_frame, text="Password").grid(row=0, column=2, sticky="w")
+        ttk.Entry(create_frame, textvariable=self._new_pass_var, show="*", width=16).grid(
+            row=0, column=3, padx=6
+        )
+        ttk.Combobox(
+            create_frame,
+            textvariable=self._new_role_var,
+            values=[r.value for r in UserRole],
+            state="readonly",
+            width=10,
+        ).grid(row=0, column=4, padx=6)
+        ttk.Button(create_frame, text="Create", command=self._create_user).grid(
+            row=0, column=5, padx=(6, 0)
+        )
+
+        ttk.Label(self, textvariable=self._status_var, padding=(10, 0, 10, 8)).grid(
+            row=3, column=0, sticky="w"
+        )
+
+    def _reload_users(self) -> None:
+        try:
+            users = self._auth.list_users(actor=self._actor)
+        except AppError as exc:
+            self._status_var.set(str(exc))
+            return
+        self._tree.delete(*self._tree.get_children())
+        for usr in users:
+            self._tree.insert(
+                "",
+                tk.END,
+                values=(usr.id, usr.username, usr.role.value, "Yes" if usr.is_active else "No"),
+            )
+
+    def _on_select(self, _event: tk.Event[ttk.Treeview]) -> None:
+        selected = self._tree.selection()
+        if not selected:
+            return
+        values = self._tree.item(selected[0], "values")
+        if len(values) == 4:
+            self._selected_user_id = int(values[0])
+            self._edit_role_var.set(str(values[2]))
+            self._edit_active_var.set(str(values[3]) == "Yes")
 
     def _create_user(self) -> None:
         try:
             created = self._auth.register_user(
-                self._username_var.get(),
-                self._password_var.get(),
-                UserRole(self._role_var.get()),
+                self._new_user_var.get(),
+                self._new_pass_var.get(),
+                UserRole(self._new_role_var.get()),
                 actor=self._actor,
             )
         except AppError as exc:
-            self._error_var.set(str(exc))
+            self._status_var.set(str(exc))
             return
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("Unexpected error creating user", exc_info=exc)
-            self._error_var.set("Failed to create user. Check logs/app.log.")
-            return
+        self._new_user_var.set("")
+        self._new_pass_var.set("")
+        self._status_var.set(f"Created user '{created.username}' ({created.role.value}).")
+        self._reload_users()
 
-        messagebox.showinfo(
-            "User Created",
-            f"Created user '{created.username}' with role '{created.role.value}'.",
-            parent=self,
+    def _update_selected(self) -> None:
+        if self._selected_user_id is None:
+            self._status_var.set("Select a user first.")
+            return
+        try:
+            updated = self._auth.update_user(
+                self._selected_user_id,
+                UserRole(self._edit_role_var.get()),
+                self._edit_active_var.get(),
+                actor=self._actor,
+            )
+        except AppError as exc:
+            self._status_var.set(str(exc))
+            return
+        self._status_var.set(
+            f"Updated '{updated.username}' -> role={updated.role.value}, active={updated.is_active}."
         )
-        self.destroy()
+        self._reload_users()
+
+    def _reset_password(self) -> None:
+        if self._selected_user_id is None:
+            self._status_var.set("Select a user first.")
+            return
+        try:
+            self._auth.reset_password(
+                self._selected_user_id,
+                self._reset_pass_var.get(),
+                actor=self._actor,
+            )
+        except AppError as exc:
+            self._status_var.set(str(exc))
+            return
+        self._reset_pass_var.set("")
+        self._status_var.set("Password updated successfully.")
+
+
+class DeletedEmployeesDialog(tk.Toplevel):
+    """Modal dialog to view and restore soft-deleted employee records."""
+
+    def __init__(
+        self,
+        parent: tk.Tk,
+        service: EmployeeService,
+        current_user: AppUser | None,
+        on_restored: Callable[[], None],
+    ) -> None:
+        super().__init__(parent)
+        self._service = service
+        self._current_user = current_user
+        self._on_restored = on_restored
+
+        self.title("Deleted Employees")
+        self.geometry("620x360")
+        self.grab_set()
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(0, weight=1)
+
+        cols = ("Id", "Name", "Salary", "DeletedAt")
+        self._tree = ttk.Treeview(self, columns=cols, show="headings", selectmode="browse")
+        for col, width in [("Id", 70), ("Name", 220), ("Salary", 120), ("DeletedAt", 170)]:
+            self._tree.heading(col, text=col)
+            self._tree.column(col, width=width, anchor="w")
+
+        sb = ttk.Scrollbar(self, orient="vertical", command=self._tree.yview)
+        self._tree.configure(yscrollcommand=sb.set)
+        self._tree.grid(row=0, column=0, sticky="nsew", padx=(10, 0), pady=10)
+        sb.grid(row=0, column=1, sticky="ns", padx=(0, 10), pady=10)
+
+        btn_frame = ttk.Frame(self, padding=(10, 0, 10, 10))
+        btn_frame.grid(row=1, column=0, columnspan=2, sticky="e")
+        restore_btn = ttk.Button(
+            btn_frame, text="Restore Selected", command=self._restore_selected
+        )
+        if current_user is not None and not current_user.role.can_write:
+            restore_btn.configure(state="disabled")
+        restore_btn.pack(side="left", padx=(0, 6))
+        ttk.Button(btn_frame, text="Close", command=self.destroy).pack(side="left")
+
+        self._load_deleted()
+
+    def _load_deleted(self) -> None:
+        self._tree.delete(*self._tree.get_children())
+        try:
+            deleted = self._service.list_deleted_employees()
+        except AppError as exc:
+            messagebox.showerror("Error", str(exc), parent=self)
+            return
+        for emp in deleted:
+            ts = emp.deleted_at.strftime("%Y-%m-%d %H:%M:%S") if emp.deleted_at else "-"
+            self._tree.insert(
+                "",
+                tk.END,
+                values=(emp.id, emp.name, f"{emp.salary:.2f}", ts),
+            )
+
+    def _restore_selected(self) -> None:
+        selected = self._tree.selection()
+        if not selected:
+            messagebox.showinfo("Restore", "Select a deleted employee first.", parent=self)
+            return
+        emp_id = self._tree.item(selected[0], "values")[0]
+        try:
+            self._service.restore_employee(emp_id, current_user=self._current_user)
+        except AppError as exc:
+            messagebox.showerror("Error", str(exc), parent=self)
+            return
+        messagebox.showinfo("Restored", f"Restored employee ID {emp_id}.", parent=self)
+        self._load_deleted()
+        self._on_restored()
 
 
 class AuditLogDialog(tk.Toplevel):
@@ -223,8 +397,16 @@ class AuditLogDialog(tk.Toplevel):
         scrollbar.grid(row=0, column=1, sticky="ns", padx=(0, 10), pady=10)
 
         for entry in entries:
-            old_val = f"{entry.old_name} ({entry.old_salary:.2f})" if entry.old_name is not None else "-"
-            new_val = f"{entry.new_name} ({entry.new_salary:.2f})" if entry.new_name is not None else "-"
+            old_val = (
+                f"{entry.old_name} ({entry.old_salary:.2f})"
+                if entry.old_name is not None and entry.old_salary is not None
+                else "-"
+            )
+            new_val = (
+                f"{entry.new_name} ({entry.new_salary:.2f})"
+                if entry.new_name is not None and entry.new_salary is not None
+                else "-"
+            )
             ts = entry.changed_at.strftime("%Y-%m-%d %H:%M:%S") if entry.changed_at else "-"
             tree.insert(
                 "",
@@ -271,8 +453,8 @@ class EmployeeManagementUI:
         self._action_buttons: list[ttk.Button] = []
 
         self.root.title("Employee Management System")
-        self.root.geometry("820x560")
-        self.root.minsize(700, 480)
+        self.root.geometry("860x580")
+        self.root.minsize(720, 480)
 
         self.id_var = tk.StringVar()
         self.name_var = tk.StringVar()
@@ -304,6 +486,11 @@ class EmployeeManagementUI:
         header_actions = ttk.Frame(header_frame)
         header_actions.grid(row=0, column=1, sticky="e")
 
+        btn_deleted = ttk.Button(
+            header_actions, text="Deleted Records", command=self.open_deleted_dialog
+        )
+        btn_deleted.pack(side="left", padx=(0, 6))
+
         btn_audit = ttk.Button(header_actions, text="Audit Log", command=self.open_audit_log)
         btn_audit.pack(side="left", padx=(0, 6))
 
@@ -311,9 +498,13 @@ class EmployeeManagementUI:
         btn_export.pack(side="left", padx=(0, 6))
 
         self._btn_users = ttk.Button(
-            header_actions, text="Add User", command=self.open_create_user_dialog
+            header_actions, text="Manage Users", command=self.open_manage_users_dialog
         )
-        if self.current_user is not None and self.current_user.role.can_manage_users and self.auth_service:
+        if (
+            self.current_user is not None
+            and self.current_user.role.can_manage_users
+            and self.auth_service
+        ):
             self._btn_users.pack(side="left")
 
         form_frame = ttk.LabelFrame(self.root, text="Employee Details", padding=12)
@@ -350,7 +541,9 @@ class EmployeeManagementUI:
         search_frame.grid(row=2, column=0, sticky="ew")
         search_frame.columnconfigure(1, weight=1)
 
-        ttk.Label(search_frame, text="Search (ID or Name)").grid(row=0, column=0, sticky="w", padx=(0, 6))
+        ttk.Label(search_frame, text="Search (ID or Name)").grid(
+            row=0, column=0, sticky="w", padx=(0, 6)
+        )
         self.entry_search = ttk.Entry(search_frame, textvariable=self.search_var)
         self.entry_search.grid(row=0, column=1, sticky="ew", padx=(0, 6))
         self.entry_search.bind("<Return>", lambda _event: self._search_from_start())
@@ -405,6 +598,7 @@ class EmployeeManagementUI:
             btn_refresh,
             btn_prev,
             btn_next,
+            btn_deleted,
             btn_audit,
             btn_export,
         ]
@@ -541,7 +735,8 @@ class EmployeeManagementUI:
 
         confirmed = messagebox.askyesno(
             "Confirm Delete",
-            f"Permanently delete employee ID {employee_id}? This action cannot be undone.",
+            f"Move employee ID {employee_id} to deleted records? "
+            "(It can be restored later from Deleted Records.)",
         )
         if not confirmed:
             return
@@ -560,7 +755,7 @@ class EmployeeManagementUI:
         def done(page_data: EmployeePage) -> None:
             self._populate_tree(page_data)
             self.clear_fields()
-            messagebox.showinfo("Success", "Employee deleted successfully!")
+            messagebox.showinfo("Success", "Employee moved to deleted records!")
 
         self._run_async("Deleting employee...", work, done)
 
@@ -619,7 +814,9 @@ class EmployeeManagementUI:
             )
 
         def done(count: int) -> None:
-            messagebox.showinfo("Export Complete", f"Exported {count} record(s) to {output_path.name}.")
+            messagebox.showinfo(
+                "Export Complete", f"Exported {count} record(s) to {output_path.name}."
+            )
 
         self._run_async("Exporting CSV...", work, done)
 
@@ -630,9 +827,12 @@ class EmployeeManagementUI:
             lambda entries: AuditLogDialog(self.root, entries),
         )
 
-    def open_create_user_dialog(self) -> None:
+    def open_deleted_dialog(self) -> None:
+        DeletedEmployeesDialog(self.root, self.service, self.current_user, self.fetch_records)
+
+    def open_manage_users_dialog(self) -> None:
         if self.auth_service is not None and self.current_user is not None:
-            CreateUserDialog(self.root, self.auth_service, self.current_user)
+            ManageUsersDialog(self.root, self.auth_service, self.current_user)
 
     def _populate_tree(self, page_data: EmployeePage) -> None:
         self.tree.delete(*self.tree.get_children())

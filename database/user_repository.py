@@ -9,7 +9,7 @@ from typing import Any
 import mysql.connector
 
 from database.db_connection import DatabaseConnectionManager, get_default_manager
-from models.exceptions import DatabaseError, DuplicateUserError
+from models.exceptions import DatabaseError, DuplicateUserError, UserNotFoundError
 from models.user import AppUser, UserRole
 
 logger = logging.getLogger("employee_mgmt.user_repository")
@@ -83,6 +83,18 @@ class UserRepository:
             logger.exception("Database error fetching user '%s'.", username)
             raise DatabaseError("Unable to verify user credentials.") from exc
 
+    def get_by_id(self, user_id: int) -> AppUser | None:
+        """Fetch public AppUser metadata by user ID."""
+        query = "SELECT Id, Username, Role, IsActive, CreatedAt FROM AppUser WHERE Id = %s"
+        try:
+            with self._db.cursor(commit=False) as cur:
+                cur.execute(query, (user_id,))
+                row = cur.fetchone()
+                return _row_to_user(row) if row is not None else None
+        except mysql.connector.Error as exc:
+            logger.exception("Database error fetching user ID %s.", user_id)
+            raise DatabaseError("Unable to fetch user account.") from exc
+
     def count_users(self) -> int:
         """Return total number of registered application users."""
         try:
@@ -104,3 +116,40 @@ class UserRepository:
         except mysql.connector.Error as exc:
             logger.exception("Database error listing users.")
             raise DatabaseError("Unable to list application users.") from exc
+
+    def update_role_and_status(self, user_id: int, role: UserRole, is_active: bool) -> AppUser:
+        """Update role and active status for an existing user."""
+        select_sql = "SELECT Id, Username, Role, IsActive, CreatedAt FROM AppUser WHERE Id = %s"
+        update_sql = "UPDATE AppUser SET Role = %s, IsActive = %s WHERE Id = %s"
+        try:
+            with self._db.cursor(commit=True) as cur:
+                cur.execute(select_sql, (user_id,))
+                if cur.fetchone() is None:
+                    raise UserNotFoundError(f"User ID {user_id} was not found.")
+                cur.execute(update_sql, (role.value, is_active, user_id))
+                cur.execute(select_sql, (user_id,))
+                updated = cur.fetchone()
+                if updated is None:
+                    raise UserNotFoundError(f"User ID {user_id} was not found.")
+                return _row_to_user(updated)
+        except UserNotFoundError:
+            raise
+        except mysql.connector.Error as exc:
+            logger.exception("Database error updating user ID %s.", user_id)
+            raise DatabaseError("Unable to update user account.") from exc
+
+    def update_password_hash(self, user_id: int, password_hash: str) -> None:
+        """Update stored password hash for an existing user."""
+        select_sql = "SELECT Id FROM AppUser WHERE Id = %s"
+        update_sql = "UPDATE AppUser SET PasswordHash = %s WHERE Id = %s"
+        try:
+            with self._db.cursor(commit=True) as cur:
+                cur.execute(select_sql, (user_id,))
+                if cur.fetchone() is None:
+                    raise UserNotFoundError(f"User ID {user_id} was not found.")
+                cur.execute(update_sql, (password_hash, user_id))
+        except UserNotFoundError:
+            raise
+        except mysql.connector.Error as exc:
+            logger.exception("Database error resetting password for user ID %s.", user_id)
+            raise DatabaseError("Unable to update user password.") from exc

@@ -20,7 +20,9 @@ This document records the chronological engineering progression of **Employee Ma
 | 10 | Optimistic Locking & Audit Log | `database/repository.py`, `database/user_repository.py` | Enforced transactional `SELECT ... FOR UPDATE` + `WHERE Id = %s AND Version = %s` locking, `EmployeeAudit` inserts, allowlisted sorting, and `count_all()`. |
 | 11 | AuthService, RBAC & CSV Export | `services/auth_service.py`, `services/employee_service.py`, `database/seed_admin.py` | Added PBKDF2-HMAC-SHA256 password hashing, RBAC write checks, pagination (`EmployeePage`), and formula-safe CSV export. |
 | 12 | Full Desktop UI Upgrade | `ui/menu.py` | Added modal Login / first-admin Bootstrap dialog, Add User dialog, Audit Log viewer, column sorting, pagination controls, and CSV export. |
-| 13 | Expanded Tests & Live MySQL CI | `tests/test_auth.py`, `tests/test_migrations.py`, `tests/test_integration_mysql.py`, `tests/test_repository.py`, `tests/test_service.py`, `.github/workflows/ci.yml` | Expanded suite to 38 tests (37 unit tests + 1 live MySQL integration test) and added a `mysql:8.0` service job in CI. |
+| 13 | Expanded Tests & Live MySQL CI | `tests/test_auth.py`, `tests/test_migrations.py`, `tests/test_integration_mysql.py`, `tests/test_repository.py`, `tests/test_service.py`, `.github/workflows/ci.yml` | Expanded unit + live MySQL integration tests and added a `mysql:8.0` service job in CI. |
+| 14 | Git History Scrub & IDE Untracking | `.git` history (`git filter-repo`), `git rm -r --cached .idea` | Replaced historical credentials in all commits via `git filter-repo` and untracked `.idea/` files. |
+| 15 | Soft Deletes, User Lifecycle & QA CI | `schema.sql`, `migrations/003_soft_delete_and_audit_restore.sql`, `models/`, `database/`, `services/`, `ui/menu.py`, `.github/workflows/ci.yml`, `tests/` | Added recoverable soft deletes (`DeletedAt` + `Restore`), admin user management (role/status/password reset), and `ruff`/`mypy`/`pip-audit` CI checks (44 tests total). |
 
 ---
 
@@ -100,7 +102,23 @@ This document records the chronological engineering progression of **Employee Ma
 ### Step 13 — Expanded Tests & Live MySQL CI
 * **Created**: `tests/test_auth.py`, `tests/test_migrations.py`, `tests/test_integration_mysql.py`
 * **Updated**: `tests/test_repository.py`, `tests/test_service.py`, `.github/workflows/ci.yml`
-* **What was changed**: Expanded suite to 38 tests (37 unit tests running offline in CI + 1 live MySQL integration test running against a `mysql:8.0` container in GitHub Actions or locally with `EMPLOYEE_TEST_MYSQL=1`).
+* **What was changed**: Expanded suite with offline unit tests and a live MySQL integration test running against a `mysql:8.0` container in GitHub Actions or locally with `EMPLOYEE_TEST_MYSQL=1`.
+
+### Step 14 — Git History Scrub & IDE Untracking
+* **What was changed**:
+  * Ran `git filter-repo --replace-text ... --force` to purge old credentials from all historical commits (`git log -S` returns zero matches).
+  * Ran `git rm -r --cached .idea` to remove `.idea/` IDE files from Git tracking while preserving local IDE configuration.
+
+### Step 15 — Soft Deletes, User Lifecycle Management & QA CI Gates
+* **Created**: `migrations/003_soft_delete_and_audit_restore.sql`
+* **Updated**: `schema.sql`, `models/employee.py`, `models/exceptions.py`, `models/__init__.py`, `database/repository.py`, `database/user_repository.py`, `services/auth_service.py`, `services/employee_service.py`, `ui/menu.py`, `.github/workflows/ci.yml`, `tests/`
+* **What was changed**:
+  * Converted hard `DELETE` into recoverable soft deletes (`Employee.DeletedAt`) with a `Deleted Records` restore dialog and `RESTORE` audit events.
+  * Upgraded `CreateUserDialog` to `ManageUsersDialog` allowing admins to list users, toggle active/inactive status, change roles, and reset passwords while blocking self-lockout/self-demotion.
+  * Added `ruff`, `mypy`, and `pip-audit` checks to `.github/workflows/ci.yml` and expanded the test suite to 44 tests (43 offline unit tests + 1 live MySQL test).
+* **Interview talking point**:
+  * *Why soft deletes (`DeletedAt`)?* Hard deletes destroy operational context and break recovery from accidental deletions. Soft deletes filter `WHERE DeletedAt IS NULL` in active queries while allowing controlled restoration with full audit history.
+  * *Why block admin self-deactivation/demotion?* Without a self-lockout guard, the sole administrator could accidentally disable their own account and lock everyone out of user administration.
 
 ---
 
@@ -113,7 +131,7 @@ This document records the chronological engineering progression of **Employee Ma
 # Bytecode syntax check
 python -m compileall -q app.py config database models services ui tests
 
-# Run automated unit tests (37 unit tests; integration test skipped unless EMPLOYEE_TEST_MYSQL=1)
+# Run automated unit tests (43 unit tests; integration test skipped unless EMPLOYEE_TEST_MYSQL=1)
 python -m unittest discover -s tests -v
 
 # Initialize schema / migrations (requires MySQL + configured .env)

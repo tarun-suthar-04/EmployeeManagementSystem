@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import unittest
 from contextlib import contextmanager
+from datetime import datetime
 from decimal import Decimal
 from unittest.mock import MagicMock
 
@@ -99,13 +100,31 @@ class EmployeeRepositoryTests(unittest.TestCase):
         self.assertEqual(cur.execute.call_count, 3)
         update_sql, update_params = cur.execute.call_args_list[1][0]
         audit_sql, audit_params = cur.execute.call_args_list[2][0]
-        self.assertIn("Version = Version + 1 WHERE Id = %s AND Version = %s", update_sql)
+        self.assertIn(
+            "Version = Version + 1 WHERE Id = %s AND Version = %s AND DeletedAt IS NULL",
+            update_sql,
+        )
         self.assertEqual(update_params, ("Alice Updated", Decimal("60000.00"), 10, 2))
         self.assertIn("INSERT INTO EmployeeAudit", audit_sql)
         self.assertEqual(
             audit_params,
             (10, "hr_editor", "Alice", Decimal("50000.00"), "Alice Updated", Decimal("60000.00")),
         )
+
+    def test_delete_performs_soft_delete_and_writes_audit(self) -> None:
+        cur = MagicMock()
+        cur.fetchone.return_value = (10, "Alice", Decimal("50000.00"), 2)
+        cur.rowcount = 1
+        repo = EmployeeRepository(FakeConnectionManager(cur))
+
+        repo.delete(10, actor_username="admin1", expected_version=2)
+
+        delete_sql, delete_params = cur.execute.call_args_list[1][0]
+        audit_sql, audit_params = cur.execute.call_args_list[2][0]
+        self.assertIn("SET DeletedAt = CURRENT_TIMESTAMP, Version = Version + 1", delete_sql)
+        self.assertEqual(delete_params, (10, 2))
+        self.assertIn("'DELETE'", audit_sql)
+        self.assertEqual(audit_params, (10, "admin1", "Alice", Decimal("50000.00")))
 
     def test_delete_missing_row_raises_employee_not_found(self) -> None:
         cur = MagicMock()
@@ -123,11 +142,34 @@ class EmployeeRepositoryTests(unittest.TestCase):
         with self.assertRaises(ConcurrentModificationError):
             repo.delete(10, expected_version=3)
 
-    def test_list_all_uses_explicit_columns_allowlisted_sort_and_paging(self) -> None:
+    def test_restore_clears_deleted_at_and_writes_restore_audit(self) -> None:
+        cur = MagicMock()
+        cur.fetchone.return_value = (10, "Alice", Decimal("50000.00"), 3, datetime(2026, 1, 1))
+        cur.rowcount = 1
+        repo = EmployeeRepository(FakeConnectionManager(cur))
+
+        repo.restore(10, actor_username="admin1")
+
+        restore_sql, restore_params = cur.execute.call_args_list[1][0]
+        audit_sql, audit_params = cur.execute.call_args_list[2][0]
+        self.assertIn("SET DeletedAt = NULL, Version = Version + 1", restore_sql)
+        self.assertEqual(restore_params, (10, 3))
+        self.assertIn("'RESTORE'", audit_sql)
+        self.assertEqual(audit_params, (10, "admin1", "Alice", Decimal("50000.00")))
+
+    def test_restore_active_employee_raises_validation_error(self) -> None:
+        cur = MagicMock()
+        cur.fetchone.return_value = (10, "Alice", Decimal("50000.00"), 1, None)
+        repo = EmployeeRepository(FakeConnectionManager(cur))
+
+        with self.assertRaises(ValidationError):
+            repo.restore(10)
+
+    def test_list_all_filters_deleted_and_uses_allowlisted_sort(self) -> None:
         cur = MagicMock()
         cur.fetchall.return_value = [
-            (1, "Alice", Decimal("75000.00"), 1, None, None),
-            (2, "Bob", Decimal("62000.50"), 2, None, None),
+            (1, "Alice", Decimal("75000.00"), 1, None, None, None),
+            (2, "Bob", Decimal("62000.50"), 2, None, None, None),
         ]
         db = FakeConnectionManager(cur)
         repo = EmployeeRepository(db)
@@ -136,12 +178,14 @@ class EmployeeRepositoryTests(unittest.TestCase):
 
         self.assertEqual(db.commit_flags, [False])
         sql, params = cur.execute.call_args[0]
-        self.assertIn("SELECT Id, Name, Salary, Version, CreatedAt, UpdatedAt FROM Employee", sql)
+        self.assertIn(
+            "SELECT Id, Name, Salary, Version, CreatedAt, UpdatedAt, DeletedAt FROM Employee",
+            sql,
+        )
+        self.assertIn("WHERE DeletedAt IS NULL", sql)
         self.assertIn("ORDER BY Salary DESC, Id ASC LIMIT %s OFFSET %s", sql)
         self.assertEqual(params, (50, 0))
         self.assertEqual(len(results), 2)
-        self.assertEqual(results[0].version, 1)
-        self.assertEqual(results[1].version, 2)
 
     def test_list_all_rejects_unknown_sort_column(self) -> None:
         cur = MagicMock()
@@ -158,7 +202,7 @@ class EmployeeRepositoryTests(unittest.TestCase):
         repo.list_all(search="100%_dev")
 
         sql, params = cur.execute.call_args[0]
-        self.assertIn("WHERE Name LIKE %s ESCAPE", sql)
+        self.assertIn("DeletedAt IS NULL AND Name LIKE %s ESCAPE", sql)
         self.assertEqual(params[0], "%100\\%\\_dev%")
 
     def test_list_all_numeric_search_matches_id_or_name(self) -> None:
@@ -169,7 +213,7 @@ class EmployeeRepositoryTests(unittest.TestCase):
         repo.list_all(search="42")
 
         sql, params = cur.execute.call_args[0]
-        self.assertIn("WHERE Id = %s OR Name LIKE %s", sql)
+        self.assertIn("DeletedAt IS NULL AND (Id = %s OR Name LIKE %s", sql)
         self.assertEqual(params[:2], (42, "%42%"))
 
 

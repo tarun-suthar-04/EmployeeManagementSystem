@@ -10,7 +10,11 @@ from config.settings import load_database_settings
 from database.db_connection import DatabaseConnectionManager
 from database.repository import EmployeeRepository
 from database.user_repository import UserRepository
-from models.exceptions import ConcurrentModificationError, DuplicateEmployeeError, EmployeeNotFoundError
+from models.exceptions import (
+    ConcurrentModificationError,
+    DuplicateEmployeeError,
+    EmployeeNotFoundError,
+)
 from models.user import UserRole
 from services.auth_service import AuthService
 from services.employee_service import EmployeeService
@@ -30,9 +34,11 @@ class MySQLIntegrationTests(unittest.TestCase):
         self.emp_service = EmployeeService(EmployeeRepository(self.db))
         self.auth_service = AuthService(UserRepository(self.db))
 
-    def test_end_to_end_auth_optimistic_locking_and_audit(self) -> None:
+    def test_end_to_end_auth_optimistic_locking_soft_delete_and_audit(self) -> None:
         admin = self.auth_service.register_user("int_admin", "StrongPass123!", UserRole.ADMIN)
-        created = self.emp_service.add_employee(101, "Integration User", "50000.00", current_user=admin)
+        created = self.emp_service.add_employee(
+            101, "Integration User", "50000.00", current_user=admin
+        )
         self.assertEqual(created.salary, Decimal("50000.00"))
 
         with self.assertRaises(DuplicateEmployeeError):
@@ -47,11 +53,18 @@ class MySQLIntegrationTests(unittest.TestCase):
             )
 
         self.emp_service.delete_employee(101, expected_version=2, current_user=admin)
+        self.assertIsNone(self.emp_service.get_employee(101))
         with self.assertRaises(EmployeeNotFoundError):
             self.emp_service.delete_employee(101, current_user=admin)
 
+        self.emp_service.restore_employee(101, current_user=admin)
+        restored = self.emp_service.get_employee(101)
+        self.assertIsNotNone(restored)
+        assert restored is not None
+        self.assertEqual(restored.version, 4)
+
         audits = self.emp_service.list_audit_logs(employee_id=101)
-        self.assertEqual([a.action for a in audits], ["DELETE", "UPDATE", "INSERT"])
+        self.assertEqual([a.action for a in audits], ["RESTORE", "DELETE", "UPDATE", "INSERT"])
 
 
 if __name__ == "__main__":

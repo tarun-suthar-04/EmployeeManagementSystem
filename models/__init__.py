@@ -12,6 +12,7 @@ from models.exceptions import (
     DuplicateEmployeeError,
     DuplicateUserError,
     EmployeeNotFoundError,
+    UserNotFoundError,
     ValidationError,
 )
 from models.user import AppUser, UserRole
@@ -29,6 +30,7 @@ __all__ = [
     "Employee",
     "EmployeeAuditEntry",
     "EmployeeNotFoundError",
+    "UserNotFoundError",
     "UserRole",
     "ValidationError",
 ]

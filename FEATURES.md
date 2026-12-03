@@ -7,7 +7,8 @@
 | User authentication & RBAC | Startup `LoginDialog` (or initial admin bootstrap when empty) authenticates against `AppUser` using PBKDF2-HMAC-SHA256 and enforces `admin`, `editor`, and `viewer` permissions. |
 | Add employee | Validates `Id`, `Name`, and `Salary`, checks write permission, inserts into `Employee` (`Version=1`), and logs an `INSERT` row in `EmployeeAudit`. |
 | Update employee | Validates inputs, checks write permission and `expected_version` (`ConcurrentModificationError` on stale edits), increments `Version`, and logs `UPDATE` in `EmployeeAudit`. |
-| Delete employee | Prompts via `messagebox.askyesno`, checks write permission and `expected_version`, deletes row, and logs `DELETE` in `EmployeeAudit`. |
+| Delete & restore employee | Prompts via `messagebox.askyesno`, checks write permission and `expected_version`, soft-deletes (`DeletedAt`), logs `DELETE`, and allows restoring via `Deleted Records` (`RESTORE`). |
+| User lifecycle management | Admins can open `Manage Users` to create accounts, change roles (`admin`/`editor`/`viewer`), toggle active status, and reset passwords (with self-lockout protection). |
 | Search, sort & paginate | Supports ID/name search, clickable `ID`/`Name`/`Salary` column sorting via allowlisted SQL columns, and `Previous`/`Next` pagination (`25` per page). |
 | Row selection | Clicking a row populates `Employee ID`, `Name`, `Salary`, and tracks row `Version` for optimistic locking. |
 | CSV export | Exports matching records via `filedialog.asksaveasfilename` while neutralizing spreadsheet formula injection (`=`, `+`, `-`, `@`, tab, CR). |
@@ -24,5 +25,4 @@
 ## Future enterprise extensions
 
 - HTTPS REST API backend (e.g., FastAPI) for remote multi-workstation deployment without distributing DB credentials
-- Soft-delete recovery workflow (`deleted_at`) and department/role foreign-key tables
-- Automated password reset / SSO (OIDC) integration
+- Department/role foreign-key tables and automated password reset / SSO (OIDC) integration

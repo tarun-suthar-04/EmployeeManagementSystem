@@ -1,4 +1,4 @@
-"""Authentication, password hashing, and RBAC service."""
+"""Authentication, password hashing, and RBAC user-management service."""
 
 from __future__ import annotations
 
@@ -20,7 +20,11 @@ _MIN_PASSWORD_LENGTH = 8
 
 def hash_password(password: str) -> str:
     """Hash a plaintext password with a random salt using PBKDF2-HMAC-SHA256."""
-    if not isinstance(password, str) or len(password) < _MIN_PASSWORD_LENGTH or not password.strip():
+    if (
+        not isinstance(password, str)
+        or len(password) < _MIN_PASSWORD_LENGTH
+        or not password.strip()
+    ):
         raise ValidationError(
             f"Password must be at least {_MIN_PASSWORD_LENGTH} non-whitespace characters."
         )
@@ -72,7 +76,7 @@ def validate_username(raw_username: str) -> str:
 
 
 class AuthService:
-    """Handles user authentication, account creation, and RBAC checks."""
+    """Handles user authentication, account lifecycle, and RBAC checks."""
 
     def __init__(self, user_repository: UserRepository | None = None) -> None:
         self._users = user_repository or UserRepository()
@@ -121,3 +125,31 @@ class AuthService:
         if not actor.role.can_manage_users:
             raise AuthorizationError("Only administrators can view user accounts.")
         return self._users.list_users()
+
+    def update_user(
+        self,
+        user_id: int,
+        role: UserRole,
+        is_active: bool,
+        *,
+        actor: AppUser,
+    ) -> AppUser:
+        """Update user role and active status (admin only, preventing self-lockout)."""
+        if not actor.role.can_manage_users:
+            raise AuthorizationError("Only administrators can update user accounts.")
+        if actor.id == user_id and (not is_active or role != UserRole.ADMIN):
+            raise ValidationError("You cannot deactivate or demote your own admin account.")
+        return self._users.update_role_and_status(user_id, role, is_active)
+
+    def reset_password(
+        self,
+        user_id: int,
+        new_password: str,
+        *,
+        actor: AppUser,
+    ) -> None:
+        """Reset a user's password (admin only)."""
+        if not actor.role.can_manage_users:
+            raise AuthorizationError("Only administrators can reset user passwords.")
+        new_hash = hash_password(new_password)
+        self._users.update_password_hash(user_id, new_hash)

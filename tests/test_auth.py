@@ -1,4 +1,4 @@
-"""Unit tests for AuthService password hashing, authentication, and RBAC."""
+"""Unit tests for AuthService password hashing, authentication, and user lifecycle RBAC."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ class AuthServiceTests(unittest.TestCase):
         self.assertEqual(created.username, "admin")
         self.assertEqual(created.role, UserRole.ADMIN)
 
-    def test_non_admin_cannot_create_additional_users(self) -> None:
+    def test_non_admin_cannot_create_update_or_reset_users(self) -> None:
         repo = MagicMock()
         repo.count_users.return_value = 1
         auth = AuthService(repo)
@@ -40,6 +40,37 @@ class AuthServiceTests(unittest.TestCase):
 
         with self.assertRaises(AuthorizationError):
             auth.register_user("newuser", "StrongPass123!", UserRole.VIEWER, actor=editor)
+        with self.assertRaises(AuthorizationError):
+            auth.update_user(3, UserRole.ADMIN, True, actor=editor)
+        with self.assertRaises(AuthorizationError):
+            auth.reset_password(3, "NewStrong123!", actor=editor)
+
+    def test_admin_cannot_deactivate_or_demote_self(self) -> None:
+        repo = MagicMock()
+        auth = AuthService(repo)
+        admin = AppUser(id=1, username="admin", role=UserRole.ADMIN)
+
+        with self.assertRaises(ValidationError):
+            auth.update_user(1, UserRole.EDITOR, True, actor=admin)
+        with self.assertRaises(ValidationError):
+            auth.update_user(1, UserRole.ADMIN, False, actor=admin)
+        repo.update_role_and_status.assert_not_called()
+
+    def test_admin_can_update_other_user_and_reset_password(self) -> None:
+        repo = MagicMock()
+        updated_user = AppUser(id=5, username="alice", role=UserRole.EDITOR, is_active=False)
+        repo.update_role_and_status.return_value = updated_user
+        auth = AuthService(repo)
+        admin = AppUser(id=1, username="admin", role=UserRole.ADMIN)
+
+        result = auth.update_user(5, UserRole.EDITOR, False, actor=admin)
+        self.assertEqual(result, updated_user)
+        repo.update_role_and_status.assert_called_once_with(5, UserRole.EDITOR, False)
+
+        auth.reset_password(5, "RotatedPass123!", actor=admin)
+        called_id, called_hash = repo.update_password_hash.call_args[0]
+        self.assertEqual(called_id, 5)
+        self.assertTrue(verify_password("RotatedPass123!", called_hash))
 
     def test_authenticate_rejects_bad_password_and_inactive_accounts(self) -> None:
         repo = MagicMock()

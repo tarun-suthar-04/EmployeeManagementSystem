@@ -1,4 +1,4 @@
-"""Business validation, RBAC enforcement, pagination, and CSV export for Employee operations."""
+"""Business validation, RBAC enforcement, soft-delete restore, pagination, and CSV export."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
 @dataclass(frozen=True, slots=True)
 class EmployeePage:
-    """Paginated slice of employee records."""
+    """Paginated slice of active employee records."""
 
     items: list[Employee]
     total_count: int
@@ -179,7 +179,7 @@ class EmployeeService:
         expected_version: int | None = None,
         current_user: AppUser | None = None,
     ) -> int:
-        """Validate ID, authorize, and delete an existing employee."""
+        """Validate ID, authorize, and soft-delete an existing employee."""
         actor = _require_write_permission(current_user)
         employee_id = validate_employee_id(raw_id)
         self._repository.delete(
@@ -189,8 +189,20 @@ class EmployeeService:
         )
         return employee_id
 
+    def restore_employee(
+        self,
+        raw_id: int | str,
+        *,
+        current_user: AppUser | None = None,
+    ) -> int:
+        """Validate ID, authorize, and restore a soft-deleted employee."""
+        actor = _require_write_permission(current_user)
+        employee_id = validate_employee_id(raw_id)
+        self._repository.restore(employee_id, actor_username=actor)
+        return employee_id
+
     def get_employee(self, raw_id: int | str) -> Employee | None:
-        """Validate ID and return an employee record if present."""
+        """Validate ID and return an active employee record if present."""
         employee_id = validate_employee_id(raw_id)
         return self._repository.get_by_id(employee_id)
 
@@ -203,7 +215,7 @@ class EmployeeService:
         limit: int = 500,
         offset: int = 0,
     ) -> list[Employee]:
-        """List employees ordered safely with optional search and pagination."""
+        """List active employees ordered safely with optional search and pagination."""
         return self._repository.list_all(
             search=search,
             sort_by=sort_by,
@@ -221,7 +233,7 @@ class EmployeeService:
         page: int = 1,
         page_size: int = 25,
     ) -> EmployeePage:
-        """Return a paginated slice of employees along with total record count."""
+        """Return a paginated slice of active employees along with total record count."""
         if page < 1:
             raise ValidationError("Page number must be at least 1.")
         if not (1 <= page_size <= 500):
@@ -245,6 +257,10 @@ class EmployeeService:
             page_size=page_size,
         )
 
+    def list_deleted_employees(self, *, limit: int = 100) -> list[Employee]:
+        """List soft-deleted employees available for restoration."""
+        return self._repository.list_deleted(limit=limit)
+
     def list_audit_logs(
         self,
         *,
@@ -264,7 +280,7 @@ class EmployeeService:
         sort_by: str = "id",
         sort_dir: str = "asc",
     ) -> int:
-        """Export matching employees to CSV while guarding against spreadsheet formula injection."""
+        """Export matching active employees to CSV safely."""
         batch_size = 500
         offset = 0
         exported = 0
