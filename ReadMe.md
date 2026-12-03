@@ -1,37 +1,70 @@
-# 🏢 Employee Management System (Python + MySQL + Tkinter)
+# Employee Management System (Python + MySQL + Tkinter)
 
-## 📌 Project Overview
-The **Employee Management System** is a Python-based desktop application that allows users to manage employee records efficiently.  
-It uses **MySQL** as the backend database and **Tkinter** for the user-friendly graphical interface.
+## Project Overview
 
-## ✨ Features
-- ➕ Add new employees (ID, Name, Salary)
-- ✏️ Update employee details
-- ❌ Delete employee records
-- 📋 View all employees in a table (Treeview)
-- ⚡ Real-time database connectivity with MySQL
-- 🔒 Structured project with modular folders (config, database, ui, etc.)
+The **Employee Management System** is a Python desktop application for managing employee records (`Id`, `Name`, `Salary`) using **Tkinter** (`ttk`) for the graphical interface and **MySQL** for persistence.
 
-## 🛠️ Tech Stack
-- **Python 3.x**
-- **MySQL** (Relational Database)
-- **mysql-connector-python** (Database Driver) 
-- **Tkinter** (GUI Library)
+## Features
 
-## 📂 Project Structure
-```
+- Application login with PBKDF2-HMAC-SHA256 password hashing and role-based access control (`admin`, `editor`, `viewer`)
+- Add, update, and delete employee records with client/service validation and delete confirmation
+- Optimistic locking (`Version` column) to prevent silent lost updates during concurrent edits
+- Transactional `EmployeeAudit` trail recording actor, action, and before/after values
+- Search/filter by employee ID or name, clickable column sorting, and pagination (`Previous` / `Next`)
+- Formula-injection-safe CSV export and in-app Audit Log viewer
+- Environment-based DB config (`.env` / `os.environ`), connection pooling, optional TLS, and versioned SQL migrations
+- Automated unit + MySQL integration tests and GitHub Actions CI
+
+## Tech Stack
+
+- **Python 3.11+**
+- **MySQL 8.x** (`InnoDB`, `utf8mb4`, `CHECK` constraints)
+- **mysql-connector-python 9.4.0** (with connection pooling)
+- **Tkinter / ttk** (Desktop GUI)
+
+## Project Structure
+
+```text
 EmployeeManagementSystem/
-│── config/
-│ └── db_config.py
-│── database/
-│ └── db_connection.py
-│── ui/
-│ └── menu.py
-│ └── test_connection.py
-│── venv/
-│── README.md
+├── app.py                     # Primary application entry point
+├── schema.sql                 # Canonical database, auth, audit, and migration schema
+├── migrations/                # Versioned SQL migration scripts
+├── requirements.txt           # Pinned runtime dependency
+├── pyproject.toml             # Project metadata and linter/test config
+├── .env.example               # Credential-free environment variable template
+├── BUILDLOG.md                # Chronological build log and interview prep notes
+├── config/
+│   ├── settings.py            # Environment / .env loader and DatabaseSettings
+│   ├── db_config.py           # Connector kwargs accessor
+│   └── logging_config.py      # Rotating file and console logging setup
+├── models/
+│   ├── employee.py            # Frozen Employee dataclass (Decimal salary + version)
+│   ├── user.py                # AppUser and UserRole (admin/editor/viewer)
+│   ├── audit.py               # EmployeeAuditEntry dataclass
+│   └── exceptions.py          # Domain, auth, concurrency, and config exceptions
+├── database/
+│   ├── db_connection.py       # Pooled DatabaseConnectionManager & cursor() helper
+│   ├── repository.py          # EmployeeRepository (locking, audit, sorting, search)
+│   ├── user_repository.py     # UserRepository for AppUser persistence
+│   ├── migrate.py             # Tracked SQL migration runner
+│   ├── seed_admin.py          # CLI utility to bootstrap initial admin account
+│   └── main.py                # Backward-compatible PascalCase facade
+├── services/
+│   ├── auth_service.py        # PBKDF2 auth and RBAC user management
+│   └── employee_service.py    # Validation, RBAC enforcement, pagination, CSV export
+├── ui/
+│   └── menu.py                # Side-effect-free Tkinter UI (login, CRUD, audit, export)
+└── tests/
+    ├── test_auth.py
+    ├── test_config.py
+    ├── test_connection.py
+    ├── test_integration_mysql.py
+    ├── test_migrations.py
+    ├── test_repository.py
+    └── test_service.py
 ```
-## 📦 Installation
+
+## Installation
 
 1. Clone the repository:
    ```bash
@@ -39,55 +72,34 @@ EmployeeManagementSystem/
    cd EmployeeManagementSystem
    ```
 
-2. Create and activate the virtual Environment
-   ```
+2. Create and activate a virtual environment:
+   ```powershell
    python -m venv venv
-   venv\Scripts\activate  # Windows
+   .\venv\Scripts\Activate.ps1
    ```
 
-3. Install Dependencies
+3. Install dependencies:
+   ```bash
+   pip install -r requirements.txt
    ```
-   pip install mysql-connector-python
+
+## Database & Environment Setup
+
+1. Copy `.env.example` to `.env` (gitignored) and configure your MySQL credentials:
+   ```powershell
+   Copy-Item .env.example .env
    ```
+2. Run [schema.sql](schema.sql) in MySQL (or run `python -m database.migrate` on an existing `employee_db` database).
+3. Optionally create the initial admin user via CLI (`python -m database.seed_admin`) or create it directly in the startup UI prompt on first launch.
 
-## ⚙️ Database Setup
-- **Login to MySQL and create the database + table:**
-  
-```
-CREATE DATABASE employee_db;
-```
+## Run the Application
 
-``` 
-USE employee_db;
+```bash
+python app.py
 ```
 
+## Run Tests
+
+```bash
+python -m unittest discover -s tests -v
 ```
-CREATE TABLE Employee (
-    Id INT PRIMARY KEY,
-    Name VARCHAR(100) NOT NULL,
-    Salary DECIMAL(10,2) NOT NULL
-);
-```
-
-## ⚙️ Configuration
-
-**In config/db_config.py, update your database credentials:**
-
-```DB_CONFIG = {
-    "host": "localhost",
-    "user": "root", 
-    "password": "yourpassword",  # eg:- 1234
-    "database": "employee_db"
-}
-```
-
-## 🚀 Run the Application
-**Run the Tkinter-based menu interface:**
-```
-python -m database.main
-```
-
-
-
-
-   

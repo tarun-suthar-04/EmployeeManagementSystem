@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=65.5.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "employee-management-system"
+version = "0.2.0"
+description = "Desktop Employee Management System using Python, Tkinter, and MySQL"
+readme = "ReadMe.md"
+requires-python = ">=3.11"
+dependencies = [
+    "mysql-connector-python==9.4.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "pip-audit>=2.7",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

@@ -2,40 +2,41 @@
 
 ## Purpose
 
-Employee Management System is a desktop CRUD application for maintaining a small set of employee records. It provides a Tkinter form for entering an employee ID, name, and salary, and persists the data in MySQL.
+Employee Management System is a desktop CRUD application for maintaining employee records. It provides an authenticated Tkinter (`ttk`) interface with role-based permissions, search/sort/pagination, CSV export, optimistic locking, and an audit trail backed by MySQL.
 
 ## Intended users
 
-The current application fits a local administrator or small-team operator who needs to add, view, edit, and remove employee records from one workstation.
+Local administrators, HR editors, and read-only viewers operating on a trusted workstation or local network connected to MySQL.
 
 ## Technology
 
 | Area | Current choice |
 | --- | --- |
-| Language | Python |
+| Language | Python 3.11+ |
 | User interface | Tkinter and `ttk.Treeview` |
-| Database | MySQL |
-| Driver | `mysql-connector-python` |
-| Test/setup utility | Python script in `tests/test_connection.py` |
+| Database | MySQL 8.x (`InnoDB`, `utf8mb4`) |
+| Driver | `mysql-connector-python==9.4.0` (pooled) |
+| Auth & Hashing | Standard library `hashlib.pbkdf2_hmac` (SHA-256) + `secrets` + `hmac` |
+| Migrations & Testing | `database/migrate.py` + `unittest` + GitHub Actions CI (`mysql:8.0`) |
 
 ## Current execution flow
 
-1. `database/main.py` exposes employee data operations and, when run directly, imports `ui.menu`.
-2. Importing `ui.menu` builds the Tkinter window, loads employee data, and starts the event loop.
-3. UI button callbacks invoke the database functions.
-4. The functions connect to MySQL, execute parameterized SQL, commit changes where appropriate, and close the connection.
+1. `app.py` configures logging (`config/logging_config.py`) and calls `ui.menu.run_menu()`.
+2. `ui/menu.py` checks `AuthService.has_any_users()`, prompting either initial admin bootstrap or user sign-in (`LoginDialog`).
+3. `EmployeeManagementUI` dispatches operations asynchronously on daemon threads via `EmployeeService`, scheduling UI updates back on the Tk event loop with `root.after()`.
+4. `services/employee_service.py` enforces RBAC (`admin`/`editor`/`viewer`), validates inputs, and invokes `EmployeeRepository`.
+5. `database/repository.py` runs parameterized SQL with `FOR UPDATE` optimistic locking (`Version`) and transactional `EmployeeAudit` logging via `DatabaseConnectionManager.cursor()`.
 
 ## Data model
 
-The application currently has one entity:
+The schema ([schema.sql](schema.sql)) defines four tables:
 
-- `Employee`: `Id` (primary key), `Name` (required text), and `Salary` (required decimal amount).
-
-The matching creation script is supplied in [schema.sql](schema.sql).
+- `Employee`: `Id` (positive `INT` PK), `Name` (non-blank `VARCHAR(100)`), `Salary` (non-negative `DECIMAL(10, 2)`), `Version` (`INT`), `CreatedAt`, `UpdatedAt`.
+- `AppUser`: `Id`, `Username` (unique), `PasswordHash`, `Role` (`admin` / `editor` / `viewer`), `IsActive`, `CreatedAt`.
+- `EmployeeAudit`: `AuditId`, `EmployeeId`, `Action` (`INSERT` / `UPDATE` / `DELETE`), `ActorUsername`, `OldName`, `OldSalary`, `NewName`, `NewSalary`, `ChangedAt`.
+- `SchemaMigrations`: `Version` (PK), `AppliedAt`.
 
 ## Assumptions and boundaries
 
-- The MySQL server is reachable from the same machine by default.
-- There is no authentication or authorization in the desktop application.
-- Employee fields are limited to the three columns above; there are no departments, roles, audit history, timestamps, or soft deletes.
-- This repository is an application prototype rather than a production-ready personnel system.
+- Database credentials are provided via environment variables or a local `.env` file (never committed to Git).
+- The desktop client connects directly to MySQL; for untrusted multi-workstation networks, placing `EmployeeService` / `AuthService` behind an HTTPS API service is the recommended next architectural boundary.

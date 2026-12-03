@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Syntax check
+        run: python -m compileall -q app.py config database models services ui tests
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+  mysql-integration:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci_root_password
+          MYSQL_DATABASE: employee_db
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pci_root_password"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Apply schema.sql
+        run: |
+          sudo apt-get update && sudo apt-get install -y mysql-client
+          mysql -h 127.0.0.1 -u root -pci_root_password < schema.sql
+
+      - name: Run live MySQL integration tests
+        env:
+          EMPLOYEE_TEST_MYSQL: "1"
+          EMPLOYEE_DB_HOST: "127.0.0.1"
+          EMPLOYEE_DB_PORT: "3306"
+          EMPLOYEE_DB_USER: "root"
+          EMPLOYEE_DB_PASSWORD: "ci_root_password"
+          EMPLOYEE_DB_NAME: "employee_db"
+        run: python -m unittest tests/test_integration_mysql.py -v

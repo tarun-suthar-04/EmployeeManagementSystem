@@ -1,50 +1,35 @@
-# database/db_connection.py
-import mysql.connector
-from config.db_config import DB_CONFIG
+"""Backward-compatible database facade and legacy module entry point."""
 
-def get_connection():
-    return mysql.connector.connect(**DB_CONFIG)
+from __future__ import annotations
 
-def AddEmployee(Id, Name, Salary):
-    conn = get_connection()
-    cursor = conn.cursor()
-    query = "INSERT INTO Employee (Id, Name, Salary) VALUES (%s, %s, %s)"
-    values = (Id, Name, Salary)
-    cursor.execute(query, values)
-    conn.commit()
-    cursor.close()
-    conn.close()
+from decimal import Decimal
 
-def UpdateEmployee(Id, Name, Salary):
-    conn = get_connection()
-    cursor = conn.cursor()
-    query = "UPDATE Employee SET Name = %s, Salary = %s WHERE Id = %s"
-    values = (Name, Salary, Id)
-    cursor.execute(query, values)
-    conn.commit()
-    cursor.close()
-    conn.close()
+from services.employee_service import EmployeeService
 
-def DeleteEmployee(Id):
-    conn = get_connection()
-    cursor = conn.cursor()
-    query = "DELETE FROM Employee WHERE Id = %s"
-    values = (Id,)
-    cursor.execute(query, values)
-    conn.commit()
-    cursor.close()
-    conn.close()
+_service = EmployeeService()
 
-def FetchRecords():
-    conn = get_connection()
-    cursor = conn.cursor()
-    cursor.execute("SELECT * FROM Employee")
-    records = cursor.fetchall()
-    cursor.close()
-    conn.close()
-    return records
+
+def AddEmployee(Id: int | str, Name: str, Salary: int | float | str | Decimal) -> None:
+    """Validate and insert an employee record (legacy PascalCase wrapper)."""
+    _service.add_employee(Id, Name, Salary)
+
+
+def UpdateEmployee(Id: int | str, Name: str, Salary: int | float | str | Decimal) -> None:
+    """Validate and update an existing employee record (legacy PascalCase wrapper)."""
+    _service.update_employee(Id, Name, Salary)
+
+
+def DeleteEmployee(Id: int | str) -> None:
+    """Validate and delete an employee record (legacy PascalCase wrapper)."""
+    _service.delete_employee(Id)
+
+
+def FetchRecords() -> list[tuple[int, str, Decimal]]:
+    """Return all employee records as tuples (legacy PascalCase wrapper)."""
+    return [(emp.id, emp.name, emp.salary) for emp in _service.list_employees()]
+
 
 if __name__ == "__main__":
-    # import menu and run
     from ui.menu import run_menu
+
     run_menu()

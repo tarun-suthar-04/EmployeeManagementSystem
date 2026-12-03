@@ -4,33 +4,25 @@
 
 | Feature | How it works |
 | --- | --- |
-| Add employee | Inserts `Id`, `Name`, and `Salary` into `Employee`. |
-| Update employee | Updates an existing employee's name and salary by ID. |
-| Delete employee | Permanently deletes an employee by ID. |
-| View employees | Loads all rows into a Tkinter `Treeview`. |
-| Clear form | Clears the three entry fields. |
-| Database connection | Uses MySQL Connector/Python and a central `DB_CONFIG` dictionary. |
-| Parameterized writes | Insert, update, and delete statements use `%s` placeholders and bound values. |
+| User authentication & RBAC | Startup `LoginDialog` (or initial admin bootstrap when empty) authenticates against `AppUser` using PBKDF2-HMAC-SHA256 and enforces `admin`, `editor`, and `viewer` permissions. |
+| Add employee | Validates `Id`, `Name`, and `Salary`, checks write permission, inserts into `Employee` (`Version=1`), and logs an `INSERT` row in `EmployeeAudit`. |
+| Update employee | Validates inputs, checks write permission and `expected_version` (`ConcurrentModificationError` on stale edits), increments `Version`, and logs `UPDATE` in `EmployeeAudit`. |
+| Delete employee | Prompts via `messagebox.askyesno`, checks write permission and `expected_version`, deletes row, and logs `DELETE` in `EmployeeAudit`. |
+| Search, sort & paginate | Supports ID/name search, clickable `ID`/`Name`/`Salary` column sorting via allowlisted SQL columns, and `Previous`/`Next` pagination (`25` per page). |
+| Row selection | Clicking a row populates `Employee ID`, `Name`, `Salary`, and tracks row `Version` for optimistic locking. |
+| CSV export | Exports matching records via `filedialog.asksaveasfilename` while neutralizing spreadsheet formula injection (`=`, `+`, `-`, `@`, tab, CR). |
+| Audit trail viewer | `Audit Log` button opens a modal table showing actor, action, old/new values, and timestamps. |
+| Responsive UI & pooling | Background worker threads prevent UI freezes; `MySQLConnectionPool` + environment config + rotating logging handle DB/error reliability. |
 
 ## User workflow
 
-1. Start the application with `python database/main.py`.
-2. Enter an integer employee ID, a name, and a numeric salary.
-3. Select **Add Employee**, **Update Employee**, or **Delete Employee**.
-4. The table refreshes after a successful mutation.
+1. Configure `.env` from `.env.example` and initialize MySQL with [schema.sql](schema.sql) (or `python -m database.migrate`).
+2. Start the application with `python app.py`.
+3. Create the initial `admin` user on first launch (or sign in with an existing account).
+4. Search, sort, paginate, add, update, delete, inspect audit history, or export CSV according to your role (`admin` / `editor` / `viewer`).
 
-## Current limitations
+## Future enterprise extensions
 
-- The UI does not provide search, sorting controls, pagination, row selection-to-edit, or export.
-- Update and delete do not indicate when an ID does not exist.
-- All database and validation errors are displayed directly to the user.
-- `FetchRecords()` uses `SELECT *` without a deterministic order.
-- There is no user login, role model, audit log, or recovery workflow.
-
-## Sensible next features
-
-- Search/filter by employee ID or name, with sorting.
-- Select a row to populate the form before editing.
-- Validate blank names, salary range, and duplicate IDs before database calls.
-- Confirm destructive deletes and display affected-record feedback.
-- Add created/updated timestamps and an audit trail.
+- HTTPS REST API backend (e.g., FastAPI) for remote multi-workstation deployment without distributing DB credentials
+- Soft-delete recovery workflow (`deleted_at`) and department/role foreign-key tables
+- Automated password reset / SSO (OIDC) integration
