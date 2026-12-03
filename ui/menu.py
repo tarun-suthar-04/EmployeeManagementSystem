@@ -12,7 +12,6 @@ from typing import TypeVar
 
 from config.logging_config import configure_logging
 from models.audit import EmployeeAuditEntry
-from models.employee import Employee
 from models.exceptions import AppError
 from models.user import AppUser, UserRole
 from services.auth_service import AuthService
@@ -235,7 +234,7 @@ class ManageUsersDialog(tk.Toplevel):
         if not selected:
             return
         values = self._tree.item(selected[0], "values")
-        if len(values) == 4:
+        if isinstance(values, tuple) and len(values) == 4:
             self._selected_user_id = int(values[0])
             self._edit_role_var.set(str(values[2]))
             self._edit_active_var.set(str(values[3]) == "Yes")
@@ -357,7 +356,10 @@ class DeletedEmployeesDialog(tk.Toplevel):
         if not selected:
             messagebox.showinfo("Restore", "Select a deleted employee first.", parent=self)
             return
-        emp_id = self._tree.item(selected[0], "values")[0]
+        values = self._tree.item(selected[0], "values")
+        if not isinstance(values, tuple) or not values:
+            return
+        emp_id = values[0]
         try:
             self._service.restore_employee(emp_id, current_user=self._current_user)
         except AppError as exc:
@@ -670,7 +672,7 @@ class EmployeeManagementUI:
             return
         item_id = selected[0]
         values = self.tree.item(item_id, "values")
-        if len(values) >= 3:
+        if isinstance(values, tuple) and len(values) >= 3:
             self.id_var.set(str(values[0]))
             self.name_var.set(str(values[1]))
             self.salary_var.set(str(values[2]))
