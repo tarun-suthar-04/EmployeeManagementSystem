@@ -643,8 +643,10 @@ class EmployeeManagementUI:
             try:
                 result = work()
             except Exception as exc:  # noqa: BLE001 - marshaled safely to UI thread
+                captured_exc = exc
+
                 def dispatch_error() -> None:
-                    self._handle_error(exc)
+                    self._handle_error(captured_exc)
 
                 self.root.after(0, dispatch_error)
                 return
