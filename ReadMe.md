@@ -6,14 +6,14 @@ The **Employee Management System** is a Python desktop application for managing 
 
 ## Features
 
-- Application login with PBKDF2-HMAC-SHA256 password hashing and role-based access control (`admin`, `editor`, `viewer`)
-- Add, update, and delete employee records with client/service validation and delete confirmation
+- Application login with PBKDF2-HMAC-SHA256 password hashing, role-based access control (`admin`, `editor`, `viewer`), and admin user management (`Manage Users`)
+- Add, update, soft-delete (`DeletedAt`), and restore (`Deleted Records`) employee records with validation and confirmation
 - Optimistic locking (`Version` column) to prevent silent lost updates during concurrent edits
-- Transactional `EmployeeAudit` trail recording actor, action, and before/after values
+- Transactional `EmployeeAudit` trail (`INSERT`, `UPDATE`, `DELETE`, `RESTORE`) recording actor, action, and before/after values
 - Search/filter by employee ID or name, clickable column sorting, and pagination (`Previous` / `Next`)
 - Formula-injection-safe CSV export and in-app Audit Log viewer
-- Environment-based DB config (`.env` / `os.environ`), connection pooling, optional TLS, and versioned SQL migrations
-- Automated unit + MySQL integration tests and GitHub Actions CI
+- Environment-based DB config (`.env` / `os.environ`), connection pooling, optional TLS, and versioned SQL migrations (`migrations/001..003`)
+- Automated unit + MySQL integration tests and GitHub Actions CI (`ruff`, `mypy`, `pip-audit`, `unittest`)
 
 ## Tech Stack
 
@@ -28,7 +28,7 @@ The **Employee Management System** is a Python desktop application for managing 
 EmployeeManagementSystem/
 ├── app.py                     # Primary application entry point
 ├── schema.sql                 # Canonical database, auth, audit, and migration schema
-├── migrations/                # Versioned SQL migration scripts
+├── migrations/                # Versioned SQL migration scripts (001..003)
 ├── requirements.txt           # Pinned runtime dependency
 ├── pyproject.toml             # Project metadata and linter/test config
 ├── .env.example               # Credential-free environment variable template
@@ -89,7 +89,13 @@ EmployeeManagementSystem/
    ```powershell
    Copy-Item .env.example .env
    ```
-2. Run [schema.sql](schema.sql) in MySQL (or run `python -m database.migrate` on an existing `employee_db` database).
+2. Run [schema.sql](schema.sql) in MySQL as `root`, or run migrations using a DDL-privileged account (`EMPLOYEE_MIGRATION_DB_USER` / `EMPLOYEE_MIGRATION_DB_PASSWORD`, since least-privilege `employee_app` intentionally lacks `CREATE`/`ALTER`):
+   ```powershell
+   $env:EMPLOYEE_MIGRATION_DB_USER = "root"
+   $env:EMPLOYEE_MIGRATION_DB_PASSWORD = "<root-password>"
+   .\venv\Scripts\python.exe -m database.migrate
+   Remove-Item Env:EMPLOYEE_MIGRATION_DB_USER, Env:EMPLOYEE_MIGRATION_DB_PASSWORD
+   ```
 3. Optionally create the initial admin user via CLI (`python -m database.seed_admin`) or create it directly in the startup UI prompt on first launch.
 
 ## Run the Application

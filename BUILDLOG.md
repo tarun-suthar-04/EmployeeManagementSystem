@@ -22,7 +22,8 @@ This document records the chronological engineering progression of **Employee Ma
 | 12 | Full Desktop UI Upgrade | `ui/menu.py` | Added modal Login / first-admin Bootstrap dialog, Add User dialog, Audit Log viewer, column sorting, pagination controls, and CSV export. |
 | 13 | Expanded Tests & Live MySQL CI | `tests/test_auth.py`, `tests/test_migrations.py`, `tests/test_integration_mysql.py`, `tests/test_repository.py`, `tests/test_service.py`, `.github/workflows/ci.yml` | Expanded unit + live MySQL integration tests and added a `mysql:8.0` service job in CI. |
 | 14 | Git History Scrub & IDE Untracking | `.git` history (`git filter-repo`), `git rm -r --cached .idea` | Replaced historical credentials in all commits via `git filter-repo` and untracked `.idea/` files. |
-| 15 | Soft Deletes, User Lifecycle & QA CI | `schema.sql`, `migrations/003_soft_delete_and_audit_restore.sql`, `models/`, `database/`, `services/`, `ui/menu.py`, `.github/workflows/ci.yml`, `tests/` | Added recoverable soft deletes (`DeletedAt` + `Restore`), admin user management (role/status/password reset), and `ruff`/`mypy`/`pip-audit` CI checks (44 tests total). |
+| 15 | Soft Deletes, User Lifecycle & QA CI | `schema.sql`, `migrations/003_soft_delete_and_audit_restore.sql`, `models/`, `database/`, `services/`, `ui/menu.py`, `.github/workflows/ci.yml`, `tests/` | Added recoverable soft deletes (`DeletedAt` + `Restore`), admin user management (role/status/password reset), and `ruff`/`mypy`/`pip-audit` CI checks. |
+| 16 | Least-Privilege Migration Hardening | `database/migrate.py`, `tests/test_migrations.py` | Checked `information_schema.tables` before `CREATE TABLE`, added `EMPLOYEE_MIGRATION_DB_USER`/`PASSWORD` DDL override and MySQL `1142` error handling; applied `003` on local MySQL 8.0.43 (45 tests total). |
 
 ---
 
@@ -120,6 +121,15 @@ This document records the chronological engineering progression of **Employee Ma
   * *Why soft deletes (`DeletedAt`)?* Hard deletes destroy operational context and break recovery from accidental deletions. Soft deletes filter `WHERE DeletedAt IS NULL` in active queries while allowing controlled restoration with full audit history.
   * *Why block admin self-deactivation/demotion?* Without a self-lockout guard, the sole administrator could accidentally disable their own account and lock everyone out of user administration.
 
+### Step 16 — Least-Privilege Migration Hardening & Local DB Verification
+* **Updated**: `database/migrate.py`, `tests/test_migrations.py`
+* **What was changed**:
+  * Checked `information_schema.tables` before issuing `CREATE TABLE IF NOT EXISTS SchemaMigrations` (because MySQL checks `CREATE` privilege even when a table already exists).
+  * Added optional `EMPLOYEE_MIGRATION_DB_USER` / `EMPLOYEE_MIGRATION_DB_PASSWORD` env overrides in `build_migration_manager()` and translated MySQL `1142` (`command denied`) into an actionable `DatabaseError`.
+  * Verified local MySQL 8.0.43 password rotation (old password rejected with `1045`), applied `migrations/003_soft_delete_and_audit_restore.sql`, and recorded `001..003` in `SchemaMigrations`.
+* **Interview talking point**:
+  * *Why did `python -m database.migrate` hit error `1142` under `employee_app`?* Because in production, the runtime application account follows **least privilege** (DML only: `SELECT`, `INSERT`, `UPDATE`, `DELETE`) and should never hold `CREATE` or `ALTER` DDL privileges—migrations run under a separate admin/migration role.
+
 ---
 
 ## Quick Verification Commands
@@ -131,7 +141,7 @@ This document records the chronological engineering progression of **Employee Ma
 # Bytecode syntax check
 python -m compileall -q app.py config database models services ui tests
 
-# Run automated unit tests (43 unit tests; integration test skipped unless EMPLOYEE_TEST_MYSQL=1)
+# Run automated unit tests (44 unit tests; integration test skipped unless EMPLOYEE_TEST_MYSQL=1)
 python -m unittest discover -s tests -v
 
 # Initialize schema / migrations (requires MySQL + configured .env)
