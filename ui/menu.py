@@ -271,7 +271,8 @@ class ManageUsersDialog(tk.Toplevel):
             self._status_var.set(str(exc))
             return
         self._status_var.set(
-            f"Updated '{updated.username}' -> role={updated.role.value}, active={updated.is_active}."
+            f"Updated '{updated.username}' -> "
+            f"role={updated.role.value}, active={updated.is_active}."
         )
         self._reload_users()
 
@@ -852,7 +853,8 @@ class EmployeeManagementUI:
             f"Page {page_data.page} of {page_data.total_pages} ({page_data.total_count} total)"
         )
         self.status_var.set(
-            f"Loaded {len(page_data.items)} record(s) | Sorted by {self._sort_by} ({self._sort_dir})"
+            f"Loaded {len(page_data.items)} record(s) | "
+            f"Sorted by {self._sort_by} ({self._sort_dir})"
         )
 
     def clear_fields(self) -> None:

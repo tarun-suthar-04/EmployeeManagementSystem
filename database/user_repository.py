@@ -47,7 +47,10 @@ class UserRepository:
             "INSERT INTO AppUser (Username, PasswordHash, Role, IsActive) "
             "VALUES (%s, %s, %s, TRUE)"
         )
-        select_sql = "SELECT Id, Username, Role, IsActive, CreatedAt FROM AppUser WHERE Username = %s"
+        select_sql = (
+            "SELECT Id, Username, Role, IsActive, CreatedAt "
+            "FROM AppUser WHERE Username = %s"
+        )
         try:
             with self._db.cursor(commit=True) as cur:
                 cur.execute(insert_sql, (username, password_hash, role.value))

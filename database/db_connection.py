@@ -45,7 +45,8 @@ class DatabaseConnectionManager:
             except mysql.connector.Error as exc:
                 logger.exception("Failed to initialize MySQL connection pool.")
                 raise DatabaseError(
-                    "Unable to initialize database connection pool. Check DB settings and server status."
+                    "Unable to initialize database connection pool. "
+                    "Check DB settings and server status."
                 ) from exc
             return self._pool
 

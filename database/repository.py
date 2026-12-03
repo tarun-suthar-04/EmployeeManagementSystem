@@ -121,10 +121,14 @@ class EmployeeRepository:
                     f"Employee ID {employee.id} already exists (or is in deleted records)."
                 ) from exc
             logger.exception("Integrity error inserting employee ID %s.", employee.id)
-            raise DatabaseError("Unable to add employee due to a database integrity error.") from exc
+            raise DatabaseError(
+                "Unable to add employee due to a database integrity error."
+            ) from exc
         except mysql.connector.Error as exc:
             if getattr(exc, "errno", None) == _MYSQL_ERR_CHECK_CONSTRAINT:
-                raise ValidationError("Employee data failed database validation constraints.") from exc
+                raise ValidationError(
+                    "Employee data failed database validation constraints."
+                ) from exc
             logger.exception("Database error inserting employee ID %s.", employee.id)
             raise DatabaseError("Unable to add employee due to a database error.") from exc
 
@@ -190,7 +194,9 @@ class EmployeeRepository:
             raise
         except mysql.connector.Error as exc:
             if getattr(exc, "errno", None) == _MYSQL_ERR_CHECK_CONSTRAINT:
-                raise ValidationError("Employee data failed database validation constraints.") from exc
+                raise ValidationError(
+                    "Employee data failed database validation constraints."
+                ) from exc
             logger.exception("Database error updating employee ID %s.", employee.id)
             raise DatabaseError("Unable to update employee due to a database error.") from exc
 

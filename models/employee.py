@@ -7,7 +7,7 @@ from decimal import Decimal
 
 @dataclass(frozen=True, slots=True)
 class Employee:
-    """Represents a persisted employee record with optimistic-locking version and soft-delete state."""
+    """Represents a persisted employee record with version and soft-delete state."""
 
     id: int
     name: str
